@@ -6,8 +6,6 @@ A Windows black-hole wallpaper studio: physically inspired ray-traced stills, a 
 
 ![UI preview](docs/ui-preview.png)
 
-![Live wallpaper](docs/live-preview.png)
-
 ## Features
 
 - **Schwarzschild ray tracing** — per-pixel null-geodesic integration, gravitational lensing, photon ring, relativistic Doppler beaming and gravitational redshift.
