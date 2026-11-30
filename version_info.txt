@@ -1,0 +1,29 @@
+# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 1, 0, 0),
+    prodvers=(1, 1, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          '080404b0',
+          [StringStruct('CompanyName', 'Event Horizon Studio'),
+           StringStruct('FileDescription', '事件视界 · 黑洞壁纸工作室'),
+           StringStruct('FileVersion', '1.1.0.0'),
+           StringStruct('InternalName', 'EventHorizon'),
+           StringStruct('LegalCopyright', 'Copyright © 2026'),
+           StringStruct('OriginalFilename', 'EventHorizon.exe'),
+           StringStruct('ProductName', '事件视界'),
+           StringStruct('ProductVersion', '1.1.0.0')])
+      ]),
+    VarFileInfo([VarStruct('Translation', [2052, 1200])])
+  ]
+)
