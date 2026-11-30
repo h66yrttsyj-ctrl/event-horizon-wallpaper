@@ -1,0 +1,21 @@
+# Build artifacts
+__pycache__/
+*.py[cod]
+*.spec
+build/
+dist/
+.packages/
+.build/
+
+# Runtime output
+*.log
+*.bmp
+current-wallpaper.bmp
+restore-*.bmp
+EventHorizonData/
+livetest/
+.eventhorizon-data/
+
+# OS
+Thumbs.db
+desktop.ini
