@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import threading
+import winreg
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
@@ -38,7 +39,9 @@ from wallpaper import (
 
 APP_NAME = "事件视界"
 APP_SUBTITLE = "BLACK HOLE WALLPAPER STUDIO"
-VERSION = "1.1"
+VERSION = "1.2"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_VALUE = "EventHorizonWallpaper"
 
 BG = "#07080C"
 PANEL = "#0C0E14"
@@ -459,11 +462,11 @@ PRESETS = {
 class LiveToggle(tk.Frame):
     """Compact header switch for the interactive WorkerW wallpaper."""
 
-    def __init__(self, master, command):
+    def __init__(self, master, command, label="动态壁纸"):
         super().__init__(master, bg=BG, cursor="hand2")
         self.command = command
         self.on = False
-        self.label = tk.Label(self, text="动态壁纸", bg=BG, fg=MUTED,
+        self.label = tk.Label(self, text=label, bg=BG, fg=MUTED,
                               font=(FONT_CN, 8), cursor="hand2")
         self.label.pack(side="left", padx=(0, px(7)))
         self.canvas = tk.Canvas(self, width=px(34), height=px(18), bg=BG,
@@ -533,11 +536,16 @@ class EventHorizonApp:
         self._last_render_seconds = 0.0
 
         self.live_on = False
+        self.live_enabled = False
+        self.restore_live = False
         self.live_proc = None
         self._live_proc_log = None
         self._live_check_after = None
         self._live_starting = False
         self._live_was_running = False
+        self.autostart = False
+        self._save_after = None
+        self._autostart_launch = "--autostart" in sys.argv
 
         # --- visual state -------------------------------------------------
         self.inclination = 8.0
@@ -559,11 +567,19 @@ class EventHorizonApp:
         self._build_main()
         self._build_status()
         self._set_preset_visual(self.preset, first=True)
+
+        self.autostart = self._read_autostart() is not None
+        self.autostart_toggle.set_on(self.autostart)
+        if self.autostart:
+            self._sync_autostart_command()
+
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self._poll_queue()
         self._animate_placeholder()
         self.root.after(450, lambda: self.start_preview("draft"))
         self.root.after(700, self._refresh_live_state)
+        if self._autostart_launch and self.restore_live:
+            self.root.after(1800, self._restore_live_on_boot)
 
     # ------------------------------------------------------------------
     # window shell
@@ -633,8 +649,10 @@ class EventHorizonApp:
                  fg="#B7BCC9", font=(FONT_EN, 8), padx=px(10), pady=px(4)).pack(side="left")
         tk.Label(right, text=f"  {self.monitors} 台显示器 · {self._scale_percent()}%",
                  bg=BG, fg=MUTED_2, font=(FONT_EN, 7)).pack(side="right", padx=(0, px(13)))
+        self.autostart_toggle = LiveToggle(right, self.toggle_autostart, "开机自启")
+        self.autostart_toggle.pack(side="right", padx=(0, px(16)))
         self.live_toggle = LiveToggle(right, self.toggle_live)
-        self.live_toggle.pack(side="right", padx=(0, px(20)))
+        self.live_toggle.pack(side="right", padx=(0, px(16)))
 
     def _scale_percent(self):
         return int(round(SCALE * 100))
@@ -800,6 +818,8 @@ class EventHorizonApp:
         self.seed = int(data.get("seed", self.seed))
         self.disk_time = float(data.get("disk_time", self.disk_time))
         self.azimuth = clamp(float(data.get("azimuth", self.azimuth)), -18, 18)
+        self.restore_live = bool(data.get("live_enabled", False))
+        self.live_enabled = self.restore_live
 
     def _save_settings(self):
         data = {
@@ -815,6 +835,8 @@ class EventHorizonApp:
             "seed": self.seed,
             "disk_time": self.disk_time,
             "azimuth": self.azimuth,
+            "live_enabled": bool(self.live_enabled),
+            "autostart": bool(self.autostart),
         }
         try:
             p = data_dir() / "settings.json"
@@ -823,6 +845,25 @@ class EventHorizonApp:
             os.replace(tmp, p)
         except Exception:
             pass
+
+    def _schedule_save(self):
+        if self._closing:
+            return
+        if self._save_after is not None:
+            try:
+                self.root.after_cancel(self._save_after)
+            except Exception:
+                pass
+        self._save_after = self.root.after(350, self._save_now)
+
+    def _save_now(self):
+        if self._save_after is not None:
+            try:
+                self.root.after_cancel(self._save_after)
+            except Exception:
+                pass
+        self._save_after = None
+        self._save_settings()
 
     def _set_preset_visual(self, preset, first=False):
         self.preset = preset if preset in PRESETS else "gold"
@@ -843,6 +884,7 @@ class EventHorizonApp:
     def _choose_quality(self, index):
         self.quality = int(index)
         self._update_quality_note()
+        self._schedule_save()
 
     def _update_quality_note(self):
         try:
@@ -863,6 +905,7 @@ class EventHorizonApp:
 
     def _on_param_live(self, _value):
         self._read_sliders()
+        self._schedule_save()
         self.preview_gen += 1
         if self.draft_after is not None:
             try:
@@ -873,6 +916,7 @@ class EventHorizonApp:
 
     def _on_param_final(self, _value):
         self._read_sliders()
+        self._schedule_save()
         self.preview_gen += 1
         if self.draft_after is not None:
             try:
@@ -1162,6 +1206,68 @@ class EventHorizonApp:
                 exe = pyw
         return [str(exe), str(Path(__file__).resolve()), "--live-wallpaper"]
 
+    def _autostart_command(self) -> str:
+        if getattr(sys, "frozen", False):
+            return f'"{Path(sys.executable).resolve()}" --autostart'
+        exe = Path(sys.executable).resolve()
+        if exe.name.lower() == "python.exe":
+            pyw = exe.with_name("pythonw.exe")
+            if pyw.exists():
+                exe = pyw
+        return f'"{exe}" "{Path(__file__).resolve()}" --autostart'
+
+    def _read_autostart(self):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ) as key:
+                value, _ = winreg.QueryValueEx(key, RUN_VALUE)
+                return str(value)
+        except OSError:
+            return None
+
+    def _sync_autostart_command(self):
+        expected = self._autostart_command()
+        current = self._read_autostart()
+        if current is None or current == expected:
+            return
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, RUN_VALUE, 0, winreg.REG_SZ, expected)
+        except OSError:
+            pass
+
+    def toggle_autostart(self):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                if self.autostart:
+                    try:
+                        winreg.DeleteValue(key, RUN_VALUE)
+                    except FileNotFoundError:
+                        pass
+                else:
+                    winreg.SetValueEx(key, RUN_VALUE, 0, winreg.REG_SZ, self._autostart_command())
+        except OSError as exc:
+            self.set_status("无法写入开机自启项", "error")
+            messagebox.showerror("开机自启", f"写入当前用户启动项失败：\n{exc}", parent=self.root)
+            return
+
+        self.autostart = not self.autostart
+        self.autostart_toggle.set_on(self.autostart)
+        self._schedule_save()
+        if self.autostart:
+            self.set_status("已开启开机自启 · 下次登录会恢复当前设置", "success")
+        else:
+            self.set_status("已关闭开机自启", "idle")
+
+    def _restore_live_on_boot(self):
+        if self._closing:
+            return
+        if self._live_running_pid():
+            self.live_on = True
+            self.live_toggle.set_on(True)
+            return
+        if self.live_enabled and not self.live_on and not self.busy:
+            self.start_live()
+
     def toggle_live(self):
         if self._live_running_pid() or self.live_on:
             self.stop_live()
@@ -1171,7 +1277,9 @@ class EventHorizonApp:
     def start_live(self):
         if self._live_running_pid():
             self.live_on = True
+            self.live_enabled = True
             self.live_toggle.set_on(True)
+            self._save_now()
             self.set_status("动态壁纸运行中 · 拖动黑洞旋转视角 · Ctrl+Alt+B 停止", "success")
             return
         self._write_live_params()
@@ -1192,8 +1300,10 @@ class EventHorizonApp:
             )
             self._live_proc_log = log_f
             self.live_on = True
+            self.live_enabled = True
             self._live_starting = True
             self.live_toggle.set_on(True)
+            self._save_now()
             self.set_status("正在启动动态壁纸…", "busy")
             self.root.after(2200, lambda: self._verify_live_start(1))
         except Exception as exc:
@@ -1209,7 +1319,9 @@ class EventHorizonApp:
         if pid:
             self._live_starting = False
             self.live_on = True
+            self.live_enabled = True
             self.live_toggle.set_on(True)
+            self._save_now()
             self.set_status("动态壁纸运行中 · 拖动黑洞旋转视角 · Ctrl+Alt+B 停止", "success")
             self._show_toast("动态壁纸已启动", "按住桌面上的黑洞拖动，即可改变观察角度")
             return
@@ -1219,7 +1331,9 @@ class EventHorizonApp:
             return
         self._live_starting = False
         self.live_on = False
+        self.live_enabled = False
         self.live_toggle.set_on(False)
+        self._save_now()
         self.set_status("动态壁纸启动失败", "error")
         _, _, log_path = self._live_paths()
         detail = ""
@@ -1270,9 +1384,11 @@ class EventHorizonApp:
         except Exception:
             pass
         self.live_on = False
+        self.live_enabled = False
         self._live_starting = False
         self.live_toggle.set_on(False)
         self._refresh_static_wallpaper()
+        self._save_now()
         self.set_status("动态壁纸已停止", "idle")
 
     def _refresh_static_wallpaper(self):
@@ -1298,13 +1414,16 @@ class EventHorizonApp:
                 self.live_on = True
                 self.live_toggle.set_on(True)
                 self.set_status("动态壁纸运行中 · 拖动黑洞旋转视角 · Ctrl+Alt+B 停止", "success")
+            self.live_enabled = True
             self._live_was_running = True
         elif self.live_on and not self._live_starting:
             self.live_on = False
+            self.live_enabled = False
             self.live_toggle.set_on(False)
             if self._live_was_running:
                 self._refresh_static_wallpaper()
                 self.set_status("动态壁纸已停止", "idle")
+                self._schedule_save()
             self._live_was_running = False
         self._live_check_after = self.root.after(2000, self._refresh_live_state)
 
@@ -1315,6 +1434,7 @@ class EventHorizonApp:
         self.disk_time = random.uniform(14.0, 58.0)
         self.azimuth = random.uniform(-9.0, 9.0)
         self._on_param_final(None)
+        self._schedule_save()
         self.set_status("已生成新的吸积盘结构", "idle")
 
     def _hq_size(self):
@@ -1513,7 +1633,7 @@ class EventHorizonApp:
             if not messagebox.askyesno("正在渲染", "高画质渲染仍在进行，确定要退出吗？", parent=self.root):
                 return
         self._closing = True
-        self._save_settings()
+        self._save_now()
         try:
             self.preview_engine.shutdown()
         except Exception:
