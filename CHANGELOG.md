@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2 — 2026-12-01
+
+- Added a **Start with Windows** toggle (per-user `HKCU\...\Run`, no administrator required).
+- Settings are now written with a short debounce after every change, not only on graceful close.
+- The last live-wallpaper camera angle is persisted every two seconds and on exit.
+- When Windows starts the app with `--autostart`, the previous sliders/preset are restored and the dynamic wallpaper is restarted if it was running before shutdown.
+- Added a live-state flag to `settings.json`; the startup command is refreshed automatically if the executable is moved.
+- Bumped to v1.2.0.
+
 ## 1.1 — 2026-11-30
 
 - Added Kerr-inspired black-hole spin (`a = 0–0.98`): prograde ISCO, Kerr orbital angular velocity, frame-dragging phase and spin-dependent Doppler asymmetry.
