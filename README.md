@@ -6,6 +6,8 @@ A Windows black-hole wallpaper studio: physically inspired ray-traced stills, a 
 
 ![UI preview](docs/ui-preview.png)
 
+![Live wallpaper](docs/live-preview.png)
+
 ## Features
 
 - **Schwarzschild ray tracing** — per-pixel null-geodesic integration, gravitational lensing, photon ring, relativistic Doppler beaming and gravitational redshift.
@@ -15,6 +17,7 @@ A Windows black-hole wallpaper studio: physically inspired ray-traced stills, a 
 - **Desktop drag** — hold the left button on empty desktop to orbit the camera. Explorer's rubber-band selection is temporarily suppressed for that gesture without freezing the cursor; icons and normal windows still work.
 - **Static wallpaper apply** — render at fast / HD / native resolution, then apply with `SystemParametersInfoW`. A PNG keepsake is saved automatically.
 - **High-DPI and multi-monitor aware**, with a dark custom Tkinter UI.
+- **Start with Windows** — optional per-user autostart; settings and the dynamic-wallpaper state are restored after login.
 - **All local and offline** — no telemetry, no uploads, no network calls at runtime.
 
 ## Download
@@ -30,6 +33,12 @@ Run `EventHorizon.exe`, choose a preset, then:
 - **`Ctrl + Alt + B`** — stop the dynamic wallpaper at any time.
 
 The dynamic wallpaper runs independently of the studio window. Closing the studio does not stop it; use the hotkey or reopen the app and flip the switch off.
+
+### Start with Windows
+
+Turn on **开机自启** in the top-right header. The app registers a per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry (no administrator needed).
+
+On every change the studio writes its settings with a short debounce, so a shutdown or power loss keeps the latest sliders, preset, quality and spin. The live wallpaper also saves its camera angle every two seconds. At the next login Windows starts the app with `--autostart`; the saved sliders are restored and, if the dynamic wallpaper was running before shutdown, it is started again automatically.
 
 ## Controls
 
@@ -99,4 +108,4 @@ MIT. See [LICENSE](LICENSE).
 
 ---
 
-Version 1.1 · 2026 · Windows 10/11 x64
+Version 1.2 · 2026 · Windows 10/11 x64
