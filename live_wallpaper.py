@@ -592,6 +592,7 @@ class LiveWallpaper:
 
         t0 = time.perf_counter()
         last = t0
+        last_view_save = t0
         try:
             while self.running and not glfw.window_should_close(self.window):
                 glfw.poll_events()
@@ -601,6 +602,11 @@ class LiveWallpaper:
                 dt = min(0.1, now - last)
                 last = now
                 self._update_input(dt)
+                # Persist the camera regularly so an abrupt shutdown also
+                # restores the last angle after the next boot.
+                if now - last_view_save >= 2.0:
+                    self._save_view()
+                    last_view_save = now
                 self._render(now - t0)
                 glfw.swap_buffers(self.window)
         finally:
